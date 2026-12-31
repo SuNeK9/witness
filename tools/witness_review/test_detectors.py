@@ -147,6 +147,16 @@ class SeededMistakes(unittest.TestCase):
         head = {"login.py": 'response.set_cookie("session", value, expires="Fri, 01 Jan 2100 00:00:00 GMT")\n'}
         self.assertIn("D-S6", detectors(review({"login.py": ""}, head)))
 
+    def test_positive_integer_cookie_expiry(self):
+        for seconds in (1800, 1):
+            with self.subTest(seconds=seconds):
+                head = {"login.py": 'response.set_cookie("session", v, expires=%d)\n' % seconds}
+                r = review({"login.py": ""}, head)
+                hits = [f for f in r["findings"] if f["detector"] == "D-S6"]
+                self.assertEqual(len(hits), 1)
+                self.assertIn("Secure", hits[0]["text"])
+                self.assertIn("HttpOnly", hits[0]["text"])
+
     def test_edited_login_cookie_flags(self):
         source = textwrap.dedent("""\
             response.set_cookie(
@@ -169,6 +179,22 @@ class SeededMistakes(unittest.TestCase):
         head = {"login.py": base["login.py"].replace('\n)', '\n         .set_cookie("session", value)\n)')}
         hits = [f for f in review(base, head)["findings"] if f["detector"] == "D-S6"]
         self.assertEqual([f["line"] for f in hits], [3])
+
+    def test_new_copy_of_login_cookie(self):
+        cookie = 'response.set_cookie("session", value)\n'
+        base = {"login.py": "prepare()\n" + cookie}
+        head = {"login.py": cookie + base["login.py"]}
+        hits = [f for f in review(base, head)["findings"] if f["detector"] == "D-S6"]
+        self.assertEqual([f["line"] for f in hits], [1])
+
+    def test_removed_cookie_does_not_hide_a_flag_deletion(self):
+        cookie = 'response.set_cookie(\n    "session", value,\n)\n'
+        protected = cookie.replace(")\n", "    secure=True, httponly=True,\n)\n")
+        context = "setup()\nprepare()\ncheck()\n"
+        base = {"login.py": cookie + context + protected}
+        head = {"login.py": context + cookie}
+        hits = [f for f in review(base, head)["findings"] if f["detector"] == "D-S6"]
+        self.assertEqual([f["line"] for f in hits], [4])
 
     def test_clean_change_has_no_findings(self):
         r = review(PY_BASE, {"app/pay.py": PY_BASE["app/pay.py"].replace("return self.gateway.submit(request)",
@@ -1419,10 +1445,21 @@ class PrecisionTest(unittest.TestCase):
         self.assertNotIn("D-S6", detectors(review(base, head)))
 
     def test_expired_login_cookies(self):
-        for expiry in ("expires=0", "expires=-1", "expires=1", 'expires="Thu, 01 Jan 1970 00:00:00 GMT"', "max_age=-1"):
+        for expiry in ("expires=0", "expires=-1", 'expires="Thu, 01 Jan 1970 00:00:00 GMT"', "max_age=-1"):
             with self.subTest(expiry=expiry):
                 head = {"login.py": 'response.set_cookie("session", "", %s)\n' % expiry}
                 self.assertNotIn("D-S6", detectors(review({"login.py": ""}, head)))
+
+    def test_adjacent_multiline_cookie_edits(self):
+        login = 'response.set_cookie(\n    "session", value,\n)\n'
+        other = 'response.set_cookie(\n    "theme", value,\n)\n'
+        # Enough context on one side makes the diff align on the shared opening or closing line.
+        prefix, suffix = "setup()\nprepare()\ncheck()\n", "audit()\nfinish()\nclose()\n"
+        for side, alone, both in (("before", prefix + login, prefix + other + login),
+                                  ("after", login + suffix, login + other + suffix)):
+            for edit, base, head in (("add", alone, both), ("remove", both, alone)):
+                with self.subTest(side=side, edit=edit):
+                    self.assertNotIn("D-S6", detectors(review({"login.py": base}, {"login.py": head})))
 
     def test_deletions_outside_unchanged_cookie(self):
         cookie = 'response.set_cookie(\n    "session", value,\n)\n'
