@@ -137,6 +137,29 @@ class SeededMistakes(unittest.TestCase):
         self.assertNotIn("Secure", flags[4])
         self.assertIn("Secure", flags[6])
 
+    def test_edited_login_cookie_flags(self):
+        source = textwrap.dedent("""\
+            response.set_cookie(
+                "session", value,
+                secure=True,
+                httponly=True,
+            )
+            """)
+        for head, flag in ((source.replace("secure=True", "secure=False"), "Secure"),
+                           (source.replace("    httponly=True,\n", ""), "HttpOnly")):
+            with self.subTest(flag=flag):
+                r = review({"login.py": source}, {"login.py": head})
+                hits = [f for f in r["findings"] if f["detector"] == "D-S6"]
+                self.assertEqual([f["line"] for f in hits], [1])
+                self.assertIn(flag, hits[0]["text"])
+                self.assertNotIn("HttpOnly" if flag == "Secure" else "Secure", hits[0]["text"])
+
+    def test_chained_login_cookie_points_to_method(self):
+        base = {"login.py": "reply = (make_response()\n         .prepare()\n)\n"}
+        head = {"login.py": base["login.py"].replace('\n)', '\n         .set_cookie("session", value)\n)')}
+        hits = [f for f in review(base, head)["findings"] if f["detector"] == "D-S6"]
+        self.assertEqual([f["line"] for f in hits], [3])
+
     def test_clean_change_has_no_findings(self):
         r = review(PY_BASE, {"app/pay.py": PY_BASE["app/pay.py"].replace("return self.gateway.submit(request)",
                                                                           "receipt = self.gateway.submit(request)\n        return receipt")})
@@ -1371,6 +1394,8 @@ class PrecisionTest(unittest.TestCase):
         head = {"login.py": base["login.py"] + textwrap.dedent("""\
             response.set_cookie("session", value,
                                 httponly=True, secure=True)
+            response.set_cookie("session", value, secure=True, http_only=True)
+            response.set_cookie("session", value, secure=True, http_only=policy)
             response.set_cookie("theme", value)
             response.set_cookie("session_count", value)
             response.set_cookie("session", value, **options)
@@ -1380,6 +1405,16 @@ class PrecisionTest(unittest.TestCase):
             # response.set_cookie("login", value)
             """)}
         self.assertNotIn("D-S6", detectors(review(base, head)))
+
+    def test_deletions_outside_unchanged_cookie(self):
+        cookie = 'response.set_cookie(\n    "session", value,\n)\n'
+        base = {"login.py": "prepare()\n" + cookie + "finish()\n"}
+        self.assertNotIn("D-S6", detectors(review(base, {"login.py": cookie})))
+
+    def test_unchanged_cookie_on_edited_chain(self):
+        source = 'reply = (make_response()\n         .set_cookie("session", value))\n'
+        head = source.replace("make_response()", "make_response(status=200)")
+        self.assertNotIn("D-S6", detectors(review({"login.py": source}, {"login.py": head})))
 
     JS = textwrap.dedent("""
         describe('adapter', () => {

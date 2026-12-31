@@ -53,8 +53,11 @@ class FileChange:
         bl = (base or "").splitlines()
         hl = (head or "").splitlines()
         self.added, self.removed, self._map = [], [], []
+        self.deleted_after = set()  # gaps in the head, counted in lines before a pure deletion
         for op, i1, i2, j1, j2 in C.matcher(bl, hl).get_opcodes():
             self._map.append((i1, j1))
+            if op == "delete":
+                self.deleted_after.add(j1)
             if op in ("replace", "insert"):
                 self.added += [(j + 1, hl[j]) for j in range(j1, j2)]
             if op in ("replace", "delete"):

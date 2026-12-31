@@ -542,7 +542,7 @@ def line_detectors(fc, out, moved=frozenset()):
     """Checks on added and removed lines. fc: FileChange."""
     path, lang, test = fc.path, fc.lang, fc.is_test
     if lang == "python" and not test and "set_cookie" in (fc.head or ""):
-        for line, question in login_cookies.questions(fc.head, fc.added_lines):
+        for line, question in login_cookies.questions(fc):
             out.append(finding("D-S6", "medium", path, line, question))
     prose = bool(PROSE.search(path))  # docs describe risky code; they don't run it
     if re.search(r"(^|/)(\.env(\.(?!example$|sample$|template$|dist$)[^/]+)?|[^/]+\.env)$", path) and not test:
