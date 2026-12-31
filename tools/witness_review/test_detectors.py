@@ -115,6 +115,28 @@ def user_git_env():
     return {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_")}
 
 class SeededMistakes(unittest.TestCase):
+    def test_login_cookie_flags(self):
+        base = {"login.py": "def login(response, value):\n    return response\n"}
+        head = {"login.py": textwrap.dedent("""\
+            def login(response, value):
+                response.set_cookie("session", value)
+                response.set_cookie("sessionid", value, httponly=True)
+                response.set_cookie(
+                    key="login", value=value, secure=True)
+                response.set_cookie("sid", value, secure=False, httponly=True)
+                return response
+            """)}
+        r = review(base, head)
+        flags = {f["line"]: f["text"] for f in r["findings"] if f["detector"] == "D-S6"}
+        self.assertEqual(set(flags), {2, 3, 4, 6})
+        self.assertIn("Secure", flags[2])
+        self.assertIn("HttpOnly", flags[2])
+        self.assertIn("Secure", flags[3])
+        self.assertNotIn("HttpOnly", flags[3])
+        self.assertIn("HttpOnly", flags[4])
+        self.assertNotIn("Secure", flags[4])
+        self.assertIn("Secure", flags[6])
+
     def test_clean_change_has_no_findings(self):
         r = review(PY_BASE, {"app/pay.py": PY_BASE["app/pay.py"].replace("return self.gateway.submit(request)",
                                                                           "receipt = self.gateway.submit(request)\n        return receipt")})
@@ -1343,6 +1365,21 @@ class HookRunTest(unittest.TestCase):
 
 class PrecisionTest(unittest.TestCase):
     """False alarms found on real Django and Nest changes."""
+
+    def test_protected_unrelated_or_unchanged_cookies(self):
+        base = {"login.py": 'response.set_cookie("session", value)\n'}
+        head = {"login.py": base["login.py"] + textwrap.dedent("""\
+            response.set_cookie("session", value,
+                                httponly=True, secure=True)
+            response.set_cookie("theme", value)
+            response.set_cookie("session_count", value)
+            response.set_cookie("session", value, **options)
+            response.set_cookie("sid", value, secure=is_https, httponly=True)
+            response.set_cookie("session", "", max_age=0)
+            response.set_cookie(name, value)
+            # response.set_cookie("login", value)
+            """)}
+        self.assertNotIn("D-S6", detectors(review(base, head)))
 
     JS = textwrap.dedent("""
         describe('adapter', () => {

@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 
 from . import langs as L
+from . import login_cookies
 from .blocks import short
 
 SEV = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -540,6 +541,9 @@ def line_detectors(fc, out, moved=frozenset()):
     (a check extracted into a helper, say) was moved, not removed."""
     """Checks on added and removed lines. fc: FileChange."""
     path, lang, test = fc.path, fc.lang, fc.is_test
+    if lang == "python" and not test and "set_cookie" in (fc.head or ""):
+        for line, question in login_cookies.questions(fc.head, fc.added_lines):
+            out.append(finding("D-S6", "medium", path, line, question))
     prose = bool(PROSE.search(path))  # docs describe risky code; they don't run it
     if re.search(r"(^|/)(\.env(\.(?!example$|sample$|template$|dist$)[^/]+)?|[^/]+\.env)$", path) and not test:
         # a committed .env can hold harmless settings; what matters is a password or a key in it
