@@ -137,6 +137,16 @@ class SeededMistakes(unittest.TestCase):
         self.assertNotIn("Secure", flags[4])
         self.assertIn("Secure", flags[6])
 
+    def test_common_login_cookie_names(self):
+        for name in ("access_token", "refresh_token", "auth_token", "session_token", "jwt"):
+            with self.subTest(name=name):
+                head = {"login.py": 'response.set_cookie("%s", value)\n' % name}
+                self.assertIn("D-S6", detectors(review({"login.py": ""}, head)))
+
+    def test_login_cookie_with_future_expiry(self):
+        head = {"login.py": 'response.set_cookie("session", value, expires="Fri, 01 Jan 2100 00:00:00 GMT")\n'}
+        self.assertIn("D-S6", detectors(review({"login.py": ""}, head)))
+
     def test_edited_login_cookie_flags(self):
         source = textwrap.dedent("""\
             response.set_cookie(
@@ -1398,6 +1408,8 @@ class PrecisionTest(unittest.TestCase):
             response.set_cookie("session", value, secure=True, http_only=policy)
             response.set_cookie("theme", value)
             response.set_cookie("session_count", value)
+            response.set_cookie("access_token_count", value)
+            response.set_cookie("jwt", value, secure=True, httponly=True)
             response.set_cookie("session", value, **options)
             response.set_cookie("sid", value, secure=is_https, httponly=True)
             response.set_cookie("session", "", max_age=0)
@@ -1405,6 +1417,12 @@ class PrecisionTest(unittest.TestCase):
             # response.set_cookie("login", value)
             """)}
         self.assertNotIn("D-S6", detectors(review(base, head)))
+
+    def test_expired_login_cookies(self):
+        for expiry in ("expires=0", "expires=-1", "expires=1", 'expires="Thu, 01 Jan 1970 00:00:00 GMT"', "max_age=-1"):
+            with self.subTest(expiry=expiry):
+                head = {"login.py": 'response.set_cookie("session", "", %s)\n' % expiry}
+                self.assertNotIn("D-S6", detectors(review({"login.py": ""}, head)))
 
     def test_deletions_outside_unchanged_cookie(self):
         cookie = 'response.set_cookie(\n    "session", value,\n)\n'

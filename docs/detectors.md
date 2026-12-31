@@ -60,7 +60,7 @@ Each row is one family of checks. Every check is deterministic: it reads the cha
 | D-S3 | Security check removed or bypassed | A hidden line break that lets code run from inside a comment; a deleted or edited line or condition that mentions auth, permission, role, token, CSRF or TLS verification; `verify=False`, `rejectUnauthorized: false`, `InsecureSkipVerify` | S | Built |
 | D-S4 | A needed security step was omitted (the top silent-failure class) | Hard to detect in general. For known sensitive sinks (file paths from input, HTML output, shell, SQL), flag when no sanitiser or validator is on the path | S, C | Planned |
 | D-S5 | Security check moved after what it protects | A guard (`if` that returns or throws, on auth, permission, validation and similar) kept in the function but now placed after a call that changes something (save, delete, send, charge, write, grant…) which used to come after it | S | Built |
-| D-S6 | Login cookie missing a security flag (Python) | A new or edited `set_cookie` call with a literal login or session cookie name omits or disables `secure` or `httponly` (also spelled `http_only`). Checks edits and deletions in multiline calls. Skips dynamic names, unpacked options and cookie deletion with `max_age=0` | S | Built |
+| D-S6 | Login cookie missing a security flag (Python) | A new or edited `set_cookie` call for a login or session cookie (including `access_token`, `refresh_token`, `auth_token`, `session_token` and `jwt`) omits or disables `secure` or `httponly` (also spelled `http_only`). Checks edits and deletions in multiline calls. Skips dynamic names, unpacked options and cookies cleared with a nonpositive `max_age` or an expired `expires` value (including zero) | S | Built |
 
 ## Error handling and robustness
 
